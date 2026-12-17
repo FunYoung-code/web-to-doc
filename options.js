@@ -2,7 +2,31 @@ document.addEventListener("DOMContentLoaded", function () {
     const i18n = window.DocExportI18n;
     const t = i18n.t.bind(i18n);
 
+    const limit = document.getElementById('storageLimit');
+    const space = document.getElementById('space');
+    let measureId = 0;
+    async function refreshSpace() {
+        const id = ++measureId;
+        const usage = await DocMedia.measure();
+        if (id !== measureId) return;
+        limit.value = String(usage.limit / DocMedia.MiB);
+        space.textContent = t('storageUsed') + ' ' + usage.label;
+        space.classList.toggle('full', usage.used >= usage.limit);
+    }
+    limit.addEventListener('change', async () => {
+        try {
+            await chrome.storage.local.set({storageLimit: Number(limit.value)});
+        } catch (error) {
+            notificationManager.showError(t('settingsSaveFailed') + error.message);
+        }
+        await refreshSpace();
+    });
+    chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'local') refreshSpace();
+    });
+
     function refreshPageI18n() {
+        refreshSpace();
         i18n.applyPageI18n(document);
         i18n.updateLangToggleButton(document.getElementById("langToggle"));
         document.title = t("optionsTitle");

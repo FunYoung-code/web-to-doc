@@ -1546,12 +1546,27 @@ function buildProcessedExportSettings(settings) {
 }
 
 /** 合并多篇为一個 Word（与原导出按钮一致） */
-function runMergedWordExport(temporaryStorage) {
+// Resolve only the selected articles, before opening the export frame.
+// A failed attachment read must not yield a seemingly successful partial document.
+async function withStoredImages(items) {
+    const result = [];
+    try {
+        for (const item of items) result.push(await DocMedia.hydrate(item));
+        return result;
+    } catch {
+        showNotification(t('mediaUnavailable'));
+        return null;
+    }
+}
+
+async function runMergedWordExport(temporaryStorage) {
     if (!temporaryStorage || temporaryStorage.length === 0) {
         showNotification(t('noContentToExport'));
         return;
     }
     showNotification(t('exporting'));
+    temporaryStorage = await withStoredImages(temporaryStorage);
+    if (!temporaryStorage) return;
     safeStorageGet(EXPORT_STORAGE_SETTING_KEYS, function(settings) {
         const processedSettings = buildProcessedExportSettings(settings);
         try {
@@ -1566,7 +1581,7 @@ function runMergedWordExport(temporaryStorage) {
                     temporaryStorage: temporaryStorage,
                     settings: processedSettings,
                     filenameFormat: settings.filenameFormat || getDefaultFilenameFormat()
-                }, '*');
+                }, chrome.runtime.getURL('/').slice(0, -1));
             }, 1000);
 
             window.addEventListener('message', function mergedExportCompleteHandler(event) {
@@ -1597,12 +1612,14 @@ function runMergedWordExport(temporaryStorage) {
 }
 
 /** 逐篇生成多篇 DOCX，打包为一个 ZIP 下载（popup 内 JSZip；浏览器端难以生成 RAR） */
-function runPerArticleWordExport(temporaryStorage) {
+async function runPerArticleWordExport(temporaryStorage) {
     if (!temporaryStorage || temporaryStorage.length === 0) {
         showNotification(t('noContentToExport'));
         return;
     }
     showNotification(t('generatingZip'));
+    temporaryStorage = await withStoredImages(temporaryStorage);
+    if (!temporaryStorage) return;
     safeStorageGet(EXPORT_STORAGE_SETTING_KEYS, function(settings) {
         const processedSettings = buildProcessedExportSettings(settings);
         const filenameFormat = settings.filenameFormat || getDefaultFilenameFormat();
@@ -1643,7 +1660,7 @@ function runPerArticleWordExport(temporaryStorage) {
                     temporaryStorage: temporaryStorage,
                     settings: processedSettings,
                     filenameFormat: filenameFormat
-                }, '*');
+                }, chrome.runtime.getURL('/').slice(0, -1));
             }, 1200);
         } catch (error) {
             console.warn('runPerArticleWordExport:', error);
@@ -1876,7 +1893,7 @@ function clearAllTemporaryStorage() {
                 return;
             }
             if (!confirm(t('confirmClearStorage'))) return;
-            safeStorageSet({ temporaryStorage: [] }, function () {
+            replaceStorage([], result.libraryRevision, function () {
                 showNotification(t('storageCleared'));
                 articles.length = 0;
                 if (typeof updateDockTrayIcon === 'function') {
@@ -2187,7 +2204,7 @@ toggleButtonContainer.addEventListener('click', function (event) {
             batchExportButton.title = t('batchExport');
             batchExportButton.addEventListener('mouseenter', () => batchExportButton.style.transform = 'scale(1.1)');
             batchExportButton.addEventListener('mouseleave', () => batchExportButton.style.transform = 'scale(1)');
-            batchExportButton.addEventListener('click', function () {
+            batchExportButton.addEventListener('click', async function () {
                 const checkboxes = contentPanel.querySelectorAll('input[type="checkbox"]:not(#selectAllCheckbox)');
                 const selectedIndexes = [];
                 checkboxes.forEach((checkbox, index) => {
@@ -2197,7 +2214,8 @@ toggleButtonContainer.addEventListener('click', function (event) {
                 });
                 if (selectedIndexes.length > 0) {
                     // 获取选中的文章
-                    const selectedArticles = selectedIndexes.map(index => savedTexts[index]);
+                    const selectedArticles = await withStoredImages(selectedIndexes.map(index => savedTexts[index]));
+                    if (!selectedArticles) return;
                     
                     // 显示导出提示
                     showNotification(t('exportingSelected'));
@@ -2220,7 +2238,7 @@ toggleButtonContainer.addEventListener('click', function (event) {
                                     temporaryStorage: selectedArticles,
                                     settings: processedSettings,
                                     filenameFormat: settings.filenameFormat || getDefaultFilenameFormat()
-                                }, '*');
+                                }, chrome.runtime.getURL('/').slice(0, -1));
                             }, 1000);
 
                             // 监听导出完成事件
@@ -2280,13 +2298,10 @@ toggleButtonContainer.addEventListener('click', function (event) {
                 });
                 if (selectedIndexes.length > 0) {
                     if (confirm(t('confirmDeleteSelected'))) {
-                        safeStorageGet(['temporaryStorage'], function (data) {
-                            let savedTexts = data.temporaryStorage || [];
-                            savedTexts = savedTexts.filter((_, index) => !selectedIndexes.includes(index));
-                            safeStorageSet({ temporaryStorage: savedTexts }, function () {
-                                toggleButton.click(); // 关闭面板
-                                toggleButton.click(); // 重新打开面板
-                            });
+                        const remaining = savedTexts.filter((_, index) => !selectedIndexes.includes(index));
+                        replaceStorage(remaining, data.libraryRevision, function () {
+                            toggleButton.click();
+                            toggleButton.click();
                         });
                     }
                 } else {
@@ -2555,7 +2570,7 @@ toggleButtonContainer.addEventListener('click', function (event) {
                     editButton.addEventListener('mouseleave', () => editButton.style.transform = 'scale(1)');
                     editButton.addEventListener('click', function (e) {
                         e.stopPropagation();
-                        showEditModal(text, index);
+                        showEditModal(text, index, data.libraryRevision || 0);
                     });
                     buttonContainer.appendChild(editButton);
                     
@@ -2629,8 +2644,8 @@ toggleButtonContainer.addEventListener('click', function (event) {
                     });
                     deleteButton.addEventListener('click', function () {
                         if (confirm(t('confirmDeleteArticle'))) {
-                        savedTexts.splice(index, 1);
-                        safeStorageSet({ temporaryStorage: savedTexts }, function () {
+                        const remaining = savedTexts.filter((_, i) => i !== index);
+                        replaceStorage(remaining, data.libraryRevision, function () {
                             toggleButton.click();
                             toggleButton.click();
                         });
@@ -2750,7 +2765,7 @@ document.addEventListener('click', function(event) {
 });
 
 // 显示编辑浮窗
-function showEditModal(text, index) {
+function showEditModal(text, index, revision) {
     const overlay = document.createElement('div');
     overlay.className = 'doc-export-edit-overlay';
     overlay.addEventListener('click', () => closeEditModal(modal, overlay));
@@ -2911,7 +2926,7 @@ function showEditModal(text, index) {
             imageWrapper.style.margin = '5px';
             
             const img = document.createElement('img');
-            img.src = image.data;
+            DocMedia.display(img, image);
             img.style.width = '80px';
             img.style.height = '60px';
             img.style.objectFit = 'cover';
@@ -3010,6 +3025,10 @@ function showEditModal(text, index) {
         safeStorageGet(['temporaryStorage'], function (data) {
             const savedTexts = data.temporaryStorage || [];
             
+            if ((data.libraryRevision || 0) !== revision || !savedTexts[index]) {
+                showNotification(t('storageChanged'));
+                return;
+            }
             // 获取当前可编辑的图片数组（如果存在）
             const currentImages = editableImages || text.images || [];
             
@@ -3026,7 +3045,7 @@ function showEditModal(text, index) {
             savedTexts[index].text = updatedText;
             savedTexts[index].images = currentImages;
             
-            safeStorageSet({ temporaryStorage: savedTexts }, function () {
+            replaceStorage(savedTexts, data.libraryRevision, function () {
                 showNotification(t('contentSaved'));
                 closeEditModal(modal, overlay);
                 // 刷新文章列表
@@ -3100,7 +3119,7 @@ function reorderArticles(fromIndex, toIndex) {
         console.log(`重排序完成，新位置: ${toIndex}`);
         
         // 保存新的顺序
-        safeStorageSet({ temporaryStorage: savedTexts }, function () {
+        replaceStorage(savedTexts, data.libraryRevision, function () {
             console.log(`保存完成，新文章数量: ${savedTexts.length}`);
             // 显示成功提示
             showNotification(t('orderUpdated'));
@@ -5098,7 +5117,10 @@ function validateSettings(settings) {
 }
 
 // 导出单篇文章
-function exportSingleArticle(article, index) {
+async function exportSingleArticle(article, index) {
+    const result = await withStoredImages([article]);
+    if (!result) return;
+    article = result[0];
     // 获取用户设置的文件名格式
     safeStorageGet(EXPORT_STORAGE_SETTING_KEYS, function(settings) {
         const processedSettings = buildProcessedExportSettings(settings);
@@ -5120,7 +5142,7 @@ function exportSingleArticle(article, index) {
                     article: article,
                     settings: processedSettings,
                     filenameFormat: settings.filenameFormat || getDefaultFilenameFormat()
-                }, '*');
+                }, chrome.runtime.getURL('/').slice(0, -1));
             }, 1000);
 
             // 监听导出完成事件
@@ -5181,6 +5203,7 @@ function safeStorageGet(keys, callback) {
         if (!isExtensionContextValid()) {
             throw new Error('Extension context invalidated');
         }
+        if (keys.includes('temporaryStorage')) keys = [...keys, 'libraryRevision'];
         chrome.storage.local.get(keys, function (result) {
             if (chrome.runtime.lastError) {
                 console.warn('storage.local.get:', chrome.runtime.lastError.message);
@@ -5195,7 +5218,17 @@ function safeStorageGet(keys, callback) {
     }
 }
 
-// 添加安全的存储设置函数
+function replaceStorage(items, revision, callback) {
+    DocMedia.save({action:'replaceStorage', items, revision:revision || 0}, result => {
+        if (!result?.success) {
+            showNotification(t(result?.error === 'stale' ? 'storageChanged' : 'storeFailed'));
+            refreshStoredContentPanel();
+            return;
+        }
+        callback();
+    });
+}
+
 function safeStorageSet(items, callback) {
     try {
         if (!isExtensionContextValid()) {
@@ -7030,7 +7063,7 @@ async function handleStoreClick(selectedText, selectedImages, buttons, capturedR
     }
     
     // 发送到background.js
-    chrome.runtime.sendMessage({ 
+    DocMedia.save({
         action: 'saveText', 
         data: saveObject 
     }, function(response) {
@@ -7167,7 +7200,7 @@ async function autoStoreText(selectedText, selectedImages, capturedRange) {
     }
     
     // 发送到background.js
-    chrome.runtime.sendMessage({ 
+    DocMedia.save({
         action: 'saveText', 
         data: saveObject 
     }, function(response) {
@@ -7222,7 +7255,9 @@ async function autoStoreText(selectedText, selectedImages, capturedRange) {
             }
             const err = (response && response.error) || '';
             if (/quota/i.test(err)) {
-                showNotification(t('autoStoreFull'));
+                showNotification(t('autoStoreFull'), { replaceKey: 'store-progress' });
+            } else {
+                showNotification(t('storeFailed'), { replaceKey: 'store-progress' });
             }
             console.error("自动暂存失败:", err || "未知错误");
         }
@@ -7406,36 +7441,26 @@ function undoLastStore() {
     }
 
     // 获取最近一条历史记录（按时间顺序，unshift插入，因此最近的一条在数组开头）
-    const lastItem = storedItemsHistory.shift();
-
-    chrome.storage.local.set({ storedItemsHistory: storedItemsHistory });
-    showNotification(t('undoStored', { preview: lastItem.text.substring(0, 50) }));
-
-    // 根据唯一时间戳删除 temporaryStorage 中对应项，避免与排序视图不一致
-    chrome.storage.local.get(['temporaryStorage'], function(result) {
-        const temporaryStorage = result.temporaryStorage || [];
-        const index = temporaryStorage.findIndex(item => item.timestamp === lastItem.timestamp);
-        if (index !== -1) {
-            temporaryStorage.splice(index, 1);
-            chrome.storage.local.set({ temporaryStorage: temporaryStorage }, () => {
-                // 刷新列表以反映变动
-                refreshArticleList();
-                // 通知其他标签页更新
-                chrome.runtime.sendMessage({ 
-                    action: 'updateArticleList',
-                    data: { removed: true }
-                });
-            });
-        } else {
-            // 如果未找到精确匹配，则回退到删除最后一个元素（保持兼容）
-            if (temporaryStorage.length > 0) {
-                temporaryStorage.pop();
-                chrome.storage.local.set({ temporaryStorage: temporaryStorage }, () => {
-                    refreshArticleList();
-                    chrome.runtime.sendMessage({ action: 'updateArticleList', data: { removed: true } });
-                });
-            }
+    const lastItem = storedItemsHistory[0];
+    safeStorageGet(['temporaryStorage'], function(result) {
+        const items = result.temporaryStorage || [];
+        const index = items.findIndex(item => item.timestamp === lastItem.timestamp);
+        const forget = () => {
+            storedItemsHistory.shift();
+            safeStorageSet({storedItemsHistory});
+        };
+        if (index < 0) {
+            forget();
+            showNotification(t('noUndoContent'));
+            return;
         }
+        items.splice(index, 1);
+        replaceStorage(items, result.libraryRevision, () => {
+            forget();
+            showNotification(t('undoStored', {preview:lastItem.text.substring(0, 50)}));
+            refreshArticleList();
+            chrome.runtime.sendMessage({action:'updateArticleList', data:{removed:true}});
+        });
     });
 }
 
@@ -7453,7 +7478,7 @@ function toggleAutoExport() {
 // 删除content文章列表中的上一次暂存内容
 function removeLastStoredArticle() {
     // 获取当前的暂存内容
-    chrome.storage.local.get(['temporaryStorage'], function(result) {
+    safeStorageGet(['temporaryStorage'], function(result) {
         const temporaryStorage = result.temporaryStorage || [];
         
         if (temporaryStorage.length > 0) {
@@ -7461,7 +7486,7 @@ function removeLastStoredArticle() {
             temporaryStorage.pop();
             
             // 保存更新后的暂存内容
-            chrome.storage.local.set({ temporaryStorage: temporaryStorage }, () => {
+            replaceStorage(temporaryStorage, result.libraryRevision, () => {
                 console.log("已从暂存列表中删除最后一个项目");
                 
                 // 直接刷新文章列表，确保立即更新

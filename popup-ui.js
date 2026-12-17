@@ -212,13 +212,19 @@
     }
 
     async function clearStorage() {
-        const data = await storageGet(['temporaryStorage']);
+        const data = await storageGet(['temporaryStorage','libraryRevision']);
         if (!(data.temporaryStorage || []).length) {
             showToast(t('storageEmpty'));
             return;
         }
         if (!confirm(t('confirmClearStorage'))) return;
-        await storageSet({ temporaryStorage: [] });
+        const result = await chrome.runtime.sendMessage({
+            action:'replaceStorage', items:[], revision:data.libraryRevision || 0
+        }).catch(() => null);
+        if (!result?.success) {
+            showToast(t(result?.error === 'stale' ? 'storageChanged' : 'storeFailed'));
+            return;
+        }
         updateStorageBadge(0);
         showToast(t('storageCleared'));
 

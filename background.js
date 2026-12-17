@@ -1,5 +1,4 @@
-// 暂存条数上限（chrome.storage.local 约 10MB；含 base64 图片时易触顶）
-const MAX_TEMP_STORAGE_ITEMS = 120;
+importScripts('js/media.js', 'js/media-store.js');
 
 function arrayBufferToBase64(buffer) {
     const bytes = new Uint8Array(buffer);
@@ -29,25 +28,67 @@ function fetchImageAsBase64(url, referer) {
     });
 }
 
-function tryPersistTemporaryStorage(temporaryStorage, sendResponse, attempt) {
-    const n = typeof attempt === 'number' ? attempt : 0;
-    chrome.storage.local.set({ temporaryStorage: temporaryStorage }, function () {
-        if (chrome.runtime.lastError) {
-            const msg = chrome.runtime.lastError.message || '';
-            const quotaHit = /quota/i.test(msg);
-            if (quotaHit && temporaryStorage.length > 1 && n < 12) {
-                const drop = Math.max(1, Math.ceil(temporaryStorage.length * 0.2));
-                temporaryStorage.splice(0, drop);
-                tryPersistTemporaryStorage(temporaryStorage, sendResponse, n + 1);
-                return;
-            }
-            console.warn('temporaryStorage save failed:', msg);
-            sendResponse({ success: false, error: msg });
-            return;
-        }
-        sendResponse({ success: true });
-    });
+// New saves and list mutations share one queue, so concurrent tabs cannot
+// overwrite an append or remove an attachment that another tab just saved.
+let writes = Promise.resolve();
+function write(message) {
+    const job = writes.then(() => changeStorage(message));
+    writes = job.catch(() => {});
+    return job;
 }
+
+async function changeStorage(message) {
+    const local = chrome.storage.local;
+    const {temporaryStorage: prior = [], libraryRevision = 0, storageLimit} =
+        await local.get(['temporaryStorage', 'libraryRevision', 'storageLimit']);
+    const before = MediaStore.keys(prior);
+    await MediaStore.sweep(prior).catch(MediaStore.retrySweep);
+    let items, attachments = [];
+    if (message.action === 'saveText') {
+        const source = message.data || {text:message.text};
+        if (!source.text?.trim()) return {success:false,error:'empty'};
+        const item = {
+            text:source.text, images:source.images || [], tables:source.tables || [],
+            timestamp:source.timestamp || Date.now()
+        };
+        if (source.links?.length) item.links = source.links;
+        attachments = MediaStore.split(item);
+        const used = await local.getBytesInUse(null) + MediaStore.bytes(prior);
+        const size = new TextEncoder().encode(JSON.stringify(item)).length + MediaStore.bytes([item]);
+        if (used + size + 128 > DocMedia.limit(storageLimit)) return {success:false,error:'quota'};
+        items = [...prior, item];
+    } else {
+        if (message.revision !== libraryRevision) return {success:false,error:'stale'};
+        items = message.items;
+        if (!Array.isArray(items) || items.length > prior.length ||
+            [...MediaStore.keys(items)].some(id => !before.has(id))) return {success:false,error:'invalid'};
+    }
+    const live = MediaStore.keys(items);
+    await MediaStore.put(attachments);
+    try {
+        await local.set({
+            temporaryStorage:items, libraryRevision:libraryRevision+1,
+            mediaBytes:MediaStore.bytes(items)
+        });
+    } catch (error) {
+        await MediaStore.remove(attachments.map(([key]) => key)).catch(MediaStore.retrySweep);
+        throw error;
+    }
+    await MediaStore.remove([...before].filter(id => !live.has(id))).catch(MediaStore.retrySweep);
+    return {success:true};
+}
+
+function storageError(err) {
+    return {success:false, error:err.name === 'QuotaExceededError' ? 'quota' : err.message};
+}
+
+chrome.runtime.onConnect.addListener(port => {
+    if (port.name !== 'save-media' || port.sender?.id !== chrome.runtime.id) return;
+    DocMedia.listen(port, message => {
+        if (!['saveText','replaceStorage'].includes(message.action)) return port.disconnect();
+        write(message).catch(storageError).then(result => port.postMessage(result)).catch(() => {});
+    });
+});
 
 // 监听来自content script的消息
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -66,49 +107,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const response = exportDocument();
         sendResponse(response || {success: true});
         return true; // 保持消息通道开放以便异步响应
-    } else if (message.action === 'saveText') {
-        // 使用回调方式处理storage API以确保正确响应
-        chrome.storage.local.get(['temporaryStorage'], function(result) {
-            if (chrome.runtime.lastError) {
-                sendResponse({ success: false, error: chrome.runtime.lastError.message });
-                return;
-            }
-            // 处理新的数据格式（支持图片）
-            let formattedText;
-            
-            if (message.data) {
-                // 新格式：包含图片的数据对象
-                formattedText = {
-                    text: message.data.text,
-                    images: message.data.images || [],
-                    tables: message.data.tables || [],
-                    timestamp: message.data.timestamp || Date.now()
-                };
-                if (message.data.links && message.data.links.length) {
-                    formattedText.links = message.data.links;
-                }
-            } else if (message.text) {
-                // 兼容旧格式：纯文本
-                formattedText = {
-                    text: message.text,
-                    images: [],
-                    timestamp: Date.now()
-                };
-            } else {
-                sendResponse({ success: false, error: 'Invalid data format' });
-                return;
-            }
-            
-            const temporaryStorage = result.temporaryStorage || [];
-            temporaryStorage.push(formattedText);
-            while (temporaryStorage.length > MAX_TEMP_STORAGE_ITEMS) {
-                temporaryStorage.shift();
-            }
-            
-            tryPersistTemporaryStorage(temporaryStorage, sendResponse, 0);
-        });
-        
-        return true; // 保持消息通道开放
+    } else if (message.action === 'saveText' || message.action === 'replaceStorage') {
+        write(message).catch(storageError).then(sendResponse);
+        return true;
+    } else if (message.action === 'readMedia') {
+        MediaStore.read(message.key).catch(storageError).then(sendResponse);
+        return true;
     } else if (message.action === 'fetchImage') {
         fetchImageAsBase64(message.url, message.referer)
             .then(function (result) {

@@ -31,7 +31,11 @@
 |:---:|:---:|:---:|
 | [Chrome 拓展商店](https://chromewebstore.google.com/detail/web-to-doc-%E7%BD%91%E9%A1%B5%E5%AF%BC%E5%87%BA%E5%8A%A9%E6%89%8B/mjahdeaaenjokdcfagekdlgjpndgljdp) | [Microsoft Edge 外接程序](https://microsoftedge.microsoft.com/addons/detail/web-to-doc-%E7%BD%91%E9%A1%B5%E5%AF%BC%E5%87%BA%E5%8A%A9%E6%89%8B/ciofekgnakfbnlbanlkeabhonaogpfhf) | [Firefox 附加组件](https://addons.mozilla.org/addon/web-to-doc-%E7%BD%91%E9%A1%B5%E5%AF%BC%E5%87%BA%E5%8A%A9%E6%89%8B/) |
 
-也可以在 [GitHub Releases](https://github.com/FunYoung-code/web-to-doc/releases) 下载 ZIP 压缩包后离线加载。
+[v2.2.2 更新说明](./release-notes/v2.2.2.md)（Chrome 和 Edge）
+
+在「扩展设置 → 暂存空间」中查看用量或设置上限，默认 100 MB，可选 10、50、100 或 200 MB。空间不足或超过 120 篇时会保留已有文章。
+
+可下载 [v2.2.2 源码 ZIP](https://github.com/FunYoung-code/web-to-doc/archive/refs/tags/v2.2.2.zip) 离线加载，也可查看 [GitHub Releases](https://github.com/FunYoung-code/web-to-doc/releases)。
 
 ## 快速开始
 
@@ -63,12 +67,12 @@
 
 ## 离线安装
 
-1. 下载 Release 中的 ZIP 压缩包。
+1. 下载上方的 v2.2.2 源码 ZIP 压缩包。
 2. 解压到本地文件夹。
 3. 打开浏览器“扩展程序”页面，并开启“开发者模式”。
-4. 选择“加载已解压的扩展程序”，选中解压后的文件夹。
+4. 选择“加载已解压的扩展程序”，选中包含 `manifest.json` 的文件夹。
 
-Chromium 浏览器可打开 `chrome://extensions/` 加载；Firefox 可在 `about:debugging#/runtime/this-firefox` 中临时加载 `manifest.json`。
+Chrome 请打开 `chrome://extensions/`，Edge 请打开 `edge://extensions/`。Firefox 请使用上方的 Firefox 商店版本。
 
 ## 隐私
 
@@ -82,6 +86,7 @@ Web to Doc 是开源扩展，代码托管在 GitHub，可公开审查。
 ## 权限说明
 
 - `storage`：保存导出设置、暂存内容和网站禁用名单。
+- `unlimitedStorage` 用于扩大浏览器本地暂存空间，支持保存多篇图文。附件保存在扩展的 IndexedDB 中。
 - `tabs`：获取当前标签页信息，用于识别当前网站。
 - `<all_urls>`：在网页中显示悬浮工具栏，并读取用户选中的网页内容。
 

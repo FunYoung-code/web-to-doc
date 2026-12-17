@@ -362,3 +362,7 @@ header h1 {
 .blacklist-tag button:hover {
     color: #FF3B30;
 }
+#spaceSettings .ios-row { margin-bottom: 0; }
+#space { font-size: 14px; color: #165dc8; font-variant-numeric: tabular-nums; }
+#space.full { color: #ae4700; }
+#spaceHint { color: #65656d; line-height: 1.5; }

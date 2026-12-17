@@ -31,7 +31,11 @@ Keep text, tables, images, links, document styles, table of contents, and batch 
 |:---:|:---:|:---:|
 | [Chrome Web Store](https://chromewebstore.google.com/detail/web-to-doc-%E7%BD%91%E9%A1%B5%E5%AF%BC%E5%87%BA%E5%8A%A9%E6%89%8B/mjahdeaaenjokdcfagekdlgjpndgljdp) | [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/web-to-doc-%E7%BD%91%E9%A1%B5%E5%AF%BC%E5%87%BA%E5%8A%A9%E6%89%8B/ciofekgnakfbnlbanlkeabhonaogpfhf) | [Firefox Add-ons](https://addons.mozilla.org/addon/web-to-doc-%E7%BD%91%E9%A1%B5%E5%AF%BC%E5%87%BA%E5%8A%A9%E6%89%8B/) |
 
-You can also download the ZIP package from [GitHub Releases](https://github.com/FunYoung-code/web-to-doc/releases) and load it manually.
+[What's new in v2.2.2](./release-notes/v2.2.2.md) (Chrome and Edge)
+
+Check usage in **Settings → Local storage** and choose 10, 50, 100 or 200 MB. The default is 100 MB. Your older articles stay saved when you reach the limit or exceed 120 articles.
+
+Download the [v2.2.2 source ZIP](https://github.com/FunYoung-code/web-to-doc/archive/refs/tags/v2.2.2.zip) for manual installation or browse [GitHub Releases](https://github.com/FunYoung-code/web-to-doc/releases).
 
 ## Quick Start
 
@@ -57,12 +61,12 @@ Select text on a webpage, then click the floating **Export** button to generate 
 
 ## Manual Installation
 
-1. Download the release ZIP file.
+1. Download the v2.2.2 source ZIP above.
 2. Unzip it to a local folder.
 3. Open your browser's extensions page and enable developer mode.
-4. Load the unzipped folder.
+4. Choose **Load unpacked** and select the folder containing `manifest.json`.
 
-For Chromium browsers, open `chrome://extensions/` and choose **Load unpacked**. For Firefox, open `about:debugging#/runtime/this-firefox` and load `manifest.json` temporarily.
+Use `chrome://extensions/` in Chrome or `edge://extensions/` in Edge. For Firefox, use the Firefox Add-ons listing above.
 
 ## Privacy
 
@@ -76,6 +80,7 @@ Web to Doc is open source and the code is available for review.
 ## Permissions
 
 - `storage`: saves export settings, temporary content, and site blacklist.
+- `unlimitedStorage` allows larger local collections. New image attachments are stored in the extension’s IndexedDB database.
 - `tabs`: reads current tab information to identify the active site.
 - `<all_urls>`: shows the floating toolbar and reads user-selected webpage content.
 

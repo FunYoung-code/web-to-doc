@@ -30,6 +30,23 @@
             </div>
         </fieldset>
 
+        <fieldset class="ios-fieldset" id="spaceSettings">
+            <legend class="ios-legend" data-i18n="storageLegend">暂存空间</legend>
+            <div class="form-row ios-row">
+                <label for="storageLimit" class="ios-label" data-i18n="storageLimitLabel">暂存上限</label>
+                <div class="ios-switch-container">
+                    <select id="storageLimit" class="ios-select" aria-describedby="space spaceHint">
+                        <option value="10">10 MB</option>
+                        <option value="50">50 MB</option>
+                        <option value="100" selected>100 MB</option>
+                        <option value="200">200 MB</option>
+                    </select>
+                </div>
+                <output id="space" aria-live="polite"></output>
+                <div class="help-text ios-help" id="spaceHint" data-i18n="spaceHint"></div>
+            </div>
+        </fieldset>
+
         <!-- 自动暂存设置 -->
         <fieldset class="ios-fieldset">
             <legend class="ios-legend" data-i18n="autoStoreLegend">自动暂存设置</legend>
@@ -129,6 +146,7 @@
     </div>
 </main>
 <script src="js/i18n.js"></script>
+<script src="js/media.js"></script>
 <script src="options.js"></script>
 </body>
 </html>
